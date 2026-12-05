@@ -1,52 +1,61 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { X, Loader2 } from 'lucide-react';
-import { CreateTransactionPayload, TransactionType } from '../../types';
+import {
+  CategoryItem,
+  CreateTransactionPayload,
+  TransactionType,
+} from '../../types';
+import { CURRENCY_SYMBOL } from '../../utils/currency';
+import { DEFAULT_CATEGORIES } from '../../utils/finance';
 
 interface RecordTransactionModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSubmit: (payload: CreateTransactionPayload) => Promise<void>;
   isDarkMode: boolean;
+  categories?: CategoryItem[];
 }
 
-const CATEGORIES = {
-  expense: [
-    'Housing',
-    'Groceries & Dining',
-    'Transportation',
-    'Utilities',
-    'Entertainment',
-    'Healthcare',
-    'Shopping',
-    'Other',
-  ],
-  income: [
-    'Salary',
-    'Investments',
-    'Freelance',
-    'Bonus',
-    'Gift',
-    'Other',
-  ],
-};
+function getLocalTodayDate(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
 
 export const RecordTransactionModal: React.FC<RecordTransactionModalProps> = ({
   isOpen,
   onClose,
   onSubmit,
   isDarkMode,
+  categories = DEFAULT_CATEGORIES,
 }) => {
   const [type, setType] = useState<TransactionType>('expense');
   const [amount, setAmount] = useState('');
-  const [category, setCategory] = useState(CATEGORIES.expense[0]);
+  const [category, setCategory] = useState('');
   const [description, setDescription] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(() => getLocalTodayDate());
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
-    setCategory(CATEGORIES[type][0]);
-  }, [type]);
+    if (isOpen) {
+      setErrorMsg('');
+    }
+  }, [isOpen]);
+
+  const currentCategories = useMemo(() => {
+    const filtered = categories.filter((c) => c.type === type).map((c) => c.name);
+    if (filtered.length > 0) return filtered;
+    return DEFAULT_CATEGORIES.filter((c) => c.type === type).map((c) => c.name);
+  }, [categories, type]);
+
+  useEffect(() => {
+    if (!currentCategories.includes(category)) {
+      setCategory(currentCategories[0] || 'Other');
+    }
+  }, [type, currentCategories, category]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -64,7 +73,7 @@ export const RecordTransactionModal: React.FC<RecordTransactionModalProps> = ({
 
     const parsedAmount = parseFloat(amount);
     if (isNaN(parsedAmount) || parsedAmount <= 0) {
-      setErrorMsg('Please enter a valid positive dollar amount.');
+      setErrorMsg('Please enter a valid positive amount.');
       return;
     }
 
@@ -77,8 +86,8 @@ export const RecordTransactionModal: React.FC<RecordTransactionModalProps> = ({
       setIsSubmitting(true);
       await onSubmit({
         type,
-        amount: parsedAmount,
-        category,
+        amount: parseFloat(parsedAmount.toFixed(2)),
+        category: category || currentCategories[0] || 'Other',
         description: description.trim(),
         date,
       });
@@ -92,8 +101,6 @@ export const RecordTransactionModal: React.FC<RecordTransactionModalProps> = ({
       setIsSubmitting(false);
     }
   };
-
-  const currentCategories = CATEGORIES[type];
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fadeIn">
@@ -114,6 +121,7 @@ export const RecordTransactionModal: React.FC<RecordTransactionModalProps> = ({
             Add Transaction
           </h3>
           <button
+            type="button"
             onClick={onClose}
             className={`p-1.5 rounded-lg transition-colors ${
               isDarkMode
@@ -149,7 +157,7 @@ export const RecordTransactionModal: React.FC<RecordTransactionModalProps> = ({
               onClick={() => setType('expense')}
               className={`py-2 text-xs font-semibold rounded-lg transition-all ${
                 type === 'expense'
-                  ? 'bg-blue-600 text-white shadow-sm'
+                  ? 'bg-[#2563EB] text-white shadow-sm'
                   : isDarkMode
                     ? 'text-stone-400 hover:text-stone-200'
                     : 'text-slate-500 hover:text-slate-700'
@@ -175,7 +183,7 @@ export const RecordTransactionModal: React.FC<RecordTransactionModalProps> = ({
           {/* Amount */}
           <div>
             <label className={`block text-xs font-medium mb-1 ${isDarkMode ? 'text-stone-400' : 'text-slate-500'}`}>
-              Amount ($)
+              Amount ({CURRENCY_SYMBOL} PHP)
             </label>
             <input
               type="number"
@@ -279,7 +287,7 @@ export const RecordTransactionModal: React.FC<RecordTransactionModalProps> = ({
             <button
               type="submit"
               disabled={isSubmitting}
-              className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-5 py-2 rounded-xl transition-all disabled:opacity-50"
+              className="inline-flex items-center gap-2 bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold px-5 py-2 rounded-xl transition-all disabled:opacity-50"
             >
               {isSubmitting ? (
                 <>

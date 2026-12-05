@@ -1,5 +1,25 @@
 export type TransactionType = 'income' | 'expense';
 
+export type AppRoute = 'dashboard' | 'transactions' | 'budgets' | 'settings';
+
+export interface MonthSelection {
+  year: number;
+  month: number; // 0-indexed (0 = January, 11 = December)
+}
+
+export interface CategoryItem {
+  id: string;
+  name: string;
+  type: TransactionType;
+  color: string;
+}
+
+export interface BudgetItem {
+  id: string;
+  category: string;
+  target: number; // Stored in PHP
+}
+
 export interface Transaction {
   id: number;
   user_id: number;
