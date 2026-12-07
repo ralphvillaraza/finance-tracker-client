@@ -1,5 +1,5 @@
 import { FormEvent, useState, useEffect } from 'react';
-import { ArrowRight, CheckCircle2, Lock, Mail, ShieldCheck, User, KeyRound, RefreshCw } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Lock, Mail, ShieldCheck, User, UserCheck, KeyRound, RefreshCw } from 'lucide-react';
 import {
   forgotPassword,
   login,
@@ -14,13 +14,20 @@ type AuthMode = 'login' | 'signup' | 'verify' | 'forgot' | 'reset';
 
 interface AuthScreenProps {
   isDarkMode: boolean;
-  onAuthSuccess: (session: AuthSession) => void;
+  onAuthSuccess: (session: AuthSession) => Promise<void> | void;
+  onContinueAsGuest?: () => void;
+  hasGuestData?: boolean;
 }
 
 const baseInput =
   'w-full rounded-2xl border px-4 py-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500/30';
 
-export function AuthScreen({ isDarkMode, onAuthSuccess }: AuthScreenProps) {
+export function AuthScreen({
+  isDarkMode,
+  onAuthSuccess,
+  onContinueAsGuest,
+  hasGuestData = false,
+}: AuthScreenProps) {
   const [mode, setMode] = useState<AuthMode>('login');
   const [pendingEmail, setPendingEmail] = useState('');
   const [form, setForm] = useState({
@@ -63,7 +70,7 @@ export function AuthScreen({ isDarkMode, onAuthSuccess }: AuthScreenProps) {
         username: form.username.trim(),
         password: form.password,
       });
-      onAuthSuccess(session);
+      await onAuthSuccess(session);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed');
     } finally {
@@ -452,6 +459,34 @@ export function AuthScreen({ isDarkMode, onAuthSuccess }: AuthScreenProps) {
             <span>{isSubmitting ? 'Please wait...' : submitLabel}</span>
             <ArrowRight className="h-4 w-4" />
           </button>
+
+          {mode === 'login' && onContinueAsGuest ? (
+            <div className="space-y-3 pt-1">
+              <div className="flex items-center gap-3">
+                <span className={`h-px flex-1 ${isDarkMode ? 'bg-white/10' : 'bg-slate-200'}`} />
+                <span className={`text-[11px] uppercase tracking-wider ${mutedText}`}>or</span>
+                <span className={`h-px flex-1 ${isDarkMode ? 'bg-white/10' : 'bg-slate-200'}`} />
+              </div>
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={onContinueAsGuest}
+                className={`inline-flex w-full items-center justify-center gap-2 rounded-2xl border px-4 py-3 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 ${
+                  isDarkMode
+                    ? 'border-white/10 bg-white/[0.04] text-stone-200 hover:bg-white/[0.08]'
+                    : 'border-slate-200 bg-[#F4F7FA] text-slate-700 hover:bg-slate-200/70'
+                }`}
+              >
+                <UserCheck className="h-4 w-4" />
+                <span>Continue as Guest</span>
+              </button>
+              {hasGuestData ? (
+                <p className={`text-center text-xs ${mutedText}`}>
+                  Sign in or create an account to sync your saved guest data to the cloud.
+                </p>
+              ) : null}
+            </div>
+          ) : null}
         </form>
 
         <div className={`mt-6 flex flex-wrap items-center justify-between gap-2 text-sm ${mutedText}`}>

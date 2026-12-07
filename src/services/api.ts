@@ -5,6 +5,7 @@ import {
   CreateTransactionPayload,
   FilterState,
   AuthSession,
+  BudgetItem,
   LoginPayload,
   SignupPayload,
   VerifySignupPayload,
@@ -311,5 +312,76 @@ export async function deleteTransaction(id: number): Promise<void> {
   if (!res.ok) {
     const errData = await res.json().catch(() => ({}));
     throw new Error(errData.error || 'Failed to delete transaction');
+  }
+}
+
+export async function syncGuestData(payload: {
+  transactions: CreateTransactionPayload[];
+  budgets: { category: string; target: number }[];
+}): Promise<{ transactionsSynced: number; budgetsSynced: number }> {
+  const res = await fetch(`${API_BASE}/sync-guest`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...getAuthHeaders(),
+    },
+    body: JSON.stringify(payload),
+  });
+
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData.details?.[0]?.message || errData.error || 'Failed to sync guest data');
+  }
+
+  const json = await res.json();
+  return json.data;
+}
+
+export async function fetchBudgets(): Promise<BudgetItem[] | null> {
+  try {
+    const res = await fetch(`${API_BASE}/budgets`, {
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) {
+      if (res.status === 404) return null;
+      throw new Error(`HTTP error ${res.status}`);
+    }
+    const json = await res.json();
+    return json.data as BudgetItem[];
+  } catch (err) {
+    if (!ENABLE_FALLBACK_DATA) {
+      console.warn('Could not load budgets from API:', err);
+    }
+    return null;
+  }
+}
+
+export async function upsertBudgetApi(category: string, target: number): Promise<BudgetItem | null> {
+  try {
+    const res = await fetch(`${API_BASE}/budgets`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeaders(),
+      },
+      body: JSON.stringify({ category, target }),
+    });
+    if (!res.ok) return null;
+    const json = await res.json();
+    return json.data as BudgetItem;
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteBudgetApi(id: string): Promise<void> {
+  if (!/^\d+$/.test(id)) return;
+  try {
+    await fetch(`${API_BASE}/budgets/${id}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+    });
+  } catch {
+    // Ignore if local-only budget id
   }
 }

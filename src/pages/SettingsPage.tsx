@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   AlertTriangle,
   Check,
+  LogIn,
   LogOut,
   Pencil,
   Plus,
@@ -12,9 +13,11 @@ import {
 } from 'lucide-react';
 import { AuthUser, CategoryItem, TransactionType } from '../types';
 import { CATEGORY_COLOR_PALETTE } from '../utils/finance';
+import { InstallAppButton } from '../components/common/InstallAppButton';
 
 interface SettingsPageProps {
   user: AuthUser;
+  isGuestMode?: boolean;
   categories: CategoryItem[];
   isDarkMode: boolean;
   onAddCategory: (name: string, type: TransactionType, color: string) => void;
@@ -22,11 +25,13 @@ interface SettingsPageProps {
   onDeleteCategory: (id: string) => void;
   onToggleTheme: () => void;
   onResetDemoData: () => Promise<void> | void;
+  onRequestAuth?: () => void;
   onLogout: () => void;
 }
 
 export const SettingsPage: React.FC<SettingsPageProps> = ({
   user,
+  isGuestMode = false,
   categories,
   isDarkMode,
   onAddCategory,
@@ -34,6 +39,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onDeleteCategory,
   onToggleTheme,
   onResetDemoData,
+  onRequestAuth,
   onLogout,
 }) => {
   const [newCatName, setNewCatName] = useState('');
@@ -150,51 +156,70 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               Account Profile
             </h2>
             <p className={`mt-0.5 text-xs ${isDarkMode ? 'text-stone-400' : 'text-slate-500'}`}>
-              Your authenticated FinanceTracker account details
+              {isGuestMode
+                ? 'Local browser session — sign in to save permanently to the cloud'
+                : 'Your authenticated FinanceTracker account details'}
             </p>
           </div>
           <span
             className={`inline-flex items-center gap-1.5 self-start rounded-full px-3 py-1 text-xs font-semibold ${
-              isDarkMode
-                ? 'bg-emerald-500/15 text-emerald-400'
-                : 'bg-emerald-50 text-emerald-700'
+              isGuestMode
+                ? isDarkMode
+                  ? 'bg-amber-500/15 text-amber-300'
+                  : 'bg-amber-50 text-amber-700'
+                : isDarkMode
+                  ? 'bg-emerald-500/15 text-emerald-400'
+                  : 'bg-emerald-50 text-emerald-700'
             }`}
           >
             <ShieldCheck className="h-3.5 w-3.5" />
-            Verified Account
+            {isGuestMode ? 'Guest Mode' : 'Verified Account'}
           </span>
         </div>
 
         <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-4">
             <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#2563EB] text-xl font-bold text-white shadow-sm">
-              {userInitial}
+              {isGuestMode ? 'G' : userInitial}
             </div>
             <div className="space-y-1">
               <div className={`text-base font-semibold ${isDarkMode ? 'text-[#f5f5f4]' : 'text-slate-900'}`}>
-                {user.username}
+                {isGuestMode ? 'Guest' : user.username}
               </div>
               <div className={`text-xs ${isDarkMode ? 'text-stone-400' : 'text-slate-500'}`}>
-                {user.email}
+                {isGuestMode ? 'Saved locally in this browser only' : user.email}
               </div>
-              <div className={`text-[11px] ${isDarkMode ? 'text-stone-500' : 'text-slate-400'}`}>
-                Account ID: #{user.id}
-              </div>
+              {!isGuestMode && (
+                <div className={`text-[11px] ${isDarkMode ? 'text-stone-500' : 'text-slate-400'}`}>
+                  Account ID: #{user.id}
+                </div>
+              )}
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onLogout}
-            className={`inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-2 text-xs font-semibold transition-colors ${
-              isDarkMode
-                ? 'border-white/[0.08] bg-white/[0.04] text-stone-200 hover:bg-white/[0.08]'
-                : 'border-slate-200 bg-[#F4F7FA] text-slate-700 hover:bg-slate-200/70'
-            }`}
-          >
-            <LogOut className="h-4 w-4" />
-            <span>Sign out</span>
-          </button>
+          {isGuestMode && onRequestAuth ? (
+            <button
+              type="button"
+              onClick={onRequestAuth}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-blue-700"
+            >
+              <LogIn className="h-4 w-4" />
+              <span>Log in / Sign up</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onLogout}
+              className={`inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-2 text-xs font-semibold transition-colors ${
+                isDarkMode
+                  ? 'border-white/[0.08] bg-white/[0.04] text-stone-200 hover:bg-white/[0.08]'
+                  : 'border-slate-200 bg-[#F4F7FA] text-slate-700 hover:bg-slate-200/70'
+              }`}
+            >
+              <LogOut className="h-4 w-4" />
+              <span>Sign out</span>
+            </button>
+          )}
         </div>
       </section>
 
@@ -472,6 +497,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               Switch to {isDarkMode ? 'Light Mode' : 'Night Mode'}
             </button>
           </div>
+
+          {/* In-App PWA Install Prompt */}
+          <InstallAppButton isDarkMode={isDarkMode} />
         </div>
       </section>
 

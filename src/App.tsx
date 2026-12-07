@@ -10,14 +10,19 @@ import {
   fetchSummary,
   fetchCashFlow,
   fetchTransactions,
+  fetchBudgets,
+  upsertBudgetApi,
+  deleteBudgetApi,
   createTransaction,
   deleteTransaction,
+  syncGuestData,
   clearAuthSession,
   getAuthSession,
 } from './services/api';
 import {
   AppRoute,
   AuthSession,
+  AuthUser,
   BudgetItem,
   CashFlowPoint,
   CategoryItem,
@@ -39,8 +44,28 @@ import {
   saveStoredTheme,
   shiftMonth,
 } from './utils/finance';
+import {
+  clearAllGuestStorage,
+  computeGuestCashFlow,
+  computeGuestSummary,
+  getGuestSyncPayload,
+  isGuestModeActive,
+  loadGuestBudgets,
+  loadGuestCategories,
+  loadGuestTransactions,
+  saveGuestBudgets,
+  saveGuestCategories,
+  saveGuestTransactions,
+  setGuestModeActive,
+} from './utils/guestStorage';
 
 const VALID_ROUTES: AppRoute[] = ['dashboard', 'transactions', 'budgets', 'settings'];
+
+const GUEST_USER: AuthUser = {
+  id: 0,
+  username: 'Guest',
+  email: 'local@browser.session',
+};
 
 function getRouteFromHash(): AppRoute {
   const raw = window.location.hash.replace(/^#\/?/, '').toLowerCase() as AppRoute;
@@ -52,6 +77,19 @@ function getCurrentMonthSelection(): MonthSelection {
   return { year: now.getFullYear(), month: now.getMonth() };
 }
 
+function mergeCategories(base: CategoryItem[], extra: CategoryItem[]): CategoryItem[] {
+  const seen = new Set(base.map((c) => `${c.type}:${c.name.toLowerCase()}`));
+  const merged = [...base];
+  for (const item of extra) {
+    const key = `${item.type}:${item.name.toLowerCase()}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
 export function App() {
   const [activeRoute, setActiveRoute] = useState<AppRoute>(() => getRouteFromHash());
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -60,13 +98,23 @@ export function App() {
     getCurrentMonthSelection()
   );
 
-  const [categories, setCategories] = useState<CategoryItem[]>(() => loadStoredCategories());
-  const [budgets, setBudgets] = useState<BudgetItem[]>(() => loadStoredBudgets());
-
   const [session, setSession] = useState<AuthSession | null>(() => getAuthSession());
+  const [isGuestMode, setIsGuestMode] = useState<boolean>(
+    () => !getAuthSession() && isGuestModeActive()
+  );
+  const [showAuthFromGuest, setShowAuthFromGuest] = useState(false);
+
+  const [categories, setCategories] = useState<CategoryItem[]>(() =>
+    !getAuthSession() && isGuestModeActive() ? loadGuestCategories() : loadStoredCategories()
+  );
+  const [budgets, setBudgets] = useState<BudgetItem[]>(() =>
+    !getAuthSession() && isGuestModeActive() ? loadGuestBudgets() : loadStoredBudgets()
+  );
+
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(false);
   const [dataError, setDataError] = useState('');
+  const [syncNotice, setSyncNotice] = useState('');
   const hasAutoAlignedMonth = useRef(false);
 
   const [summary, setSummary] = useState<SummaryData>({
@@ -100,12 +148,20 @@ export function App() {
   }, [isDarkMode]);
 
   useEffect(() => {
-    saveStoredCategories(categories);
-  }, [categories]);
+    if (isGuestMode && !session) {
+      saveGuestCategories(categories);
+    } else if (session) {
+      saveStoredCategories(categories);
+    }
+  }, [categories, isGuestMode, session]);
 
   useEffect(() => {
-    saveStoredBudgets(budgets);
-  }, [budgets]);
+    if (isGuestMode && !session) {
+      saveGuestBudgets(budgets);
+    } else if (session) {
+      saveStoredBudgets(budgets);
+    }
+  }, [budgets, isGuestMode, session]);
 
   useEffect(() => {
     if (!session) {
@@ -130,6 +186,27 @@ export function App() {
       // Background warm-up ping: silently ignore failures
     });
   }, []);
+
+  const hydrateGuestState = useCallback(() => {
+    const guestTxs = loadGuestTransactions();
+    const guestBudgets = loadGuestBudgets();
+    const guestCategories = loadGuestCategories();
+
+    setTransactions(guestTxs);
+    setBudgets(guestBudgets);
+    setCategories(guestCategories);
+    setSummary(computeGuestSummary(guestTxs));
+    setCashFlow(computeGuestCashFlow(guestTxs));
+    setHasLoadedOnce(true);
+    setDataError('');
+  }, []);
+
+  // Load local guest state whenever Guest Mode is active
+  useEffect(() => {
+    if (!session && isGuestMode) {
+      hydrateGuestState();
+    }
+  }, [session, isGuestMode, hydrateGuestState]);
 
   const renderLoadingCard = (title: string, subtitle: string) => (
     <div
@@ -160,15 +237,19 @@ export function App() {
     setDataError('');
 
     try {
-      const [sum, flow, txs] = await Promise.all([
+      const [sum, flow, txs, remoteBudgets] = await Promise.all([
         fetchSummary(),
         fetchCashFlow(),
         fetchTransactions(),
+        fetchBudgets(),
       ]);
 
       setSummary(sum);
       setCashFlow(flow);
       setTransactions(txs);
+      if (remoteBudgets !== null) {
+        setBudgets(remoteBudgets);
+      }
       setHasLoadedOnce(true);
 
       // If current calendar month has no records on first load, jump to latest transaction month
@@ -209,7 +290,115 @@ export function App() {
     }
   }, [loadData, session]);
 
+  const handleContinueAsGuest = () => {
+    setGuestModeActive(true);
+    setIsGuestMode(true);
+    setShowAuthFromGuest(false);
+    hydrateGuestState();
+    navigateTo('dashboard');
+  };
+
+  const handleAuthSuccess = async (newSession: AuthSession) => {
+    // Persist auth token immediately so syncGuestData includes Authorization header
+    localStorage.setItem('finance-tracker-auth', JSON.stringify(newSession));
+
+    const guestPayload = getGuestSyncPayload();
+    const guestCats = loadGuestCategories();
+    const storedCats = loadStoredCategories();
+    setCategories(mergeCategories(storedCats, guestCats));
+
+    let syncedSummaryNotice = '';
+    let syncErrorMessage = '';
+
+    if (guestPayload.hasData) {
+      try {
+        const result = await syncGuestData({
+          transactions: guestPayload.transactions,
+          budgets: guestPayload.budgets,
+        });
+        clearAllGuestStorage();
+        syncedSummaryNotice = `Synced ${result.transactionsSynced} transaction${
+          result.transactionsSynced === 1 ? '' : 's'
+        } and ${result.budgetsSynced} budget${result.budgetsSynced === 1 ? '' : 's'} from Guest Mode to your account.`;
+      } catch (err) {
+        syncErrorMessage =
+          err instanceof Error
+            ? `Signed in, but could not sync local guest data: ${err.message}`
+            : 'Signed in, but could not sync local guest data.';
+      }
+    } else {
+      clearAllGuestStorage();
+      setBudgets(loadStoredBudgets());
+    }
+
+    setGuestModeActive(false);
+    setIsGuestMode(false);
+    setShowAuthFromGuest(false);
+    hasAutoAlignedMonth.current = false;
+    setSyncNotice(syncedSummaryNotice);
+    setDataError(syncErrorMessage);
+    setSession(newSession);
+    navigateTo('dashboard');
+  };
+
+  const handleRetryGuestSync = async () => {
+    if (!session) return;
+    const guestPayload = getGuestSyncPayload();
+    if (!guestPayload.hasData) {
+      setDataError('');
+      await loadData();
+      return;
+    }
+
+    try {
+      setDataError('');
+      const result = await syncGuestData({
+        transactions: guestPayload.transactions,
+        budgets: guestPayload.budgets,
+      });
+      clearAllGuestStorage();
+      setSyncNotice(
+        `Synced ${result.transactionsSynced} transaction${
+          result.transactionsSynced === 1 ? '' : 's'
+        } and ${result.budgetsSynced} budget${result.budgetsSynced === 1 ? '' : 's'} from Guest Mode to your account.`
+      );
+      await loadData();
+    } catch (err) {
+      setDataError(
+        err instanceof Error
+          ? `Could not sync local guest data: ${err.message}`
+          : 'Could not sync local guest data.'
+      );
+    }
+  };
+
   const handleCreateTransaction = async (payload: CreateTransactionPayload) => {
+    if (isGuestMode && !session) {
+      const newTx: Transaction = {
+        id: Date.now() + Math.floor(Math.random() * 1000),
+        user_id: 0,
+        type: payload.type,
+        amount: payload.amount,
+        category: payload.category,
+        description: payload.description,
+        date: payload.date,
+      };
+      const next = [newTx, ...transactions].sort((a, b) => {
+        if (a.date !== b.date) return b.date.localeCompare(a.date);
+        return b.id - a.id;
+      });
+      saveGuestTransactions(next);
+      setTransactions(next);
+      setSummary(computeGuestSummary(next));
+      setCashFlow(computeGuestCashFlow(next));
+
+      if (/^\d{4}-\d{2}-\d{2}$/.test(payload.date)) {
+        const [yr, mo] = payload.date.split('-').map(Number);
+        setSelectedMonth({ year: yr, month: mo - 1 });
+      }
+      return;
+    }
+
     if (!session) return;
     await createTransaction(payload);
 
@@ -223,24 +412,39 @@ export function App() {
   };
 
   const handleDeleteTransaction = async (id: number) => {
+    if (!window.confirm('Are you sure you want to delete this transaction?')) {
+      return;
+    }
+
+    if (isGuestMode && !session) {
+      const next = transactions.filter((tx) => tx.id !== id);
+      saveGuestTransactions(next);
+      setTransactions(next);
+      setSummary(computeGuestSummary(next));
+      setCashFlow(computeGuestCashFlow(next));
+      return;
+    }
+
     if (!session) return;
-    if (window.confirm('Are you sure you want to delete this transaction?')) {
-      try {
-        setDataError('');
-        await deleteTransaction(id);
-        await loadData();
-      } catch (err) {
-        const message = err instanceof Error ? err.message : 'Failed to delete transaction';
-        setDataError(message);
-      }
+    try {
+      setDataError('');
+      await deleteTransaction(id);
+      await loadData();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to delete transaction';
+      setDataError(message);
     }
   };
 
   const handleLogout = () => {
     clearAuthSession();
     setSession(null);
+    setIsGuestMode(false);
+    setGuestModeActive(false);
+    setShowAuthFromGuest(false);
     setHasLoadedOnce(false);
     setDataError('');
+    setSyncNotice('');
   };
 
   // Category Manager handlers
@@ -270,28 +474,53 @@ export function App() {
   };
 
   // Budget handlers
-  const handleSaveBudget = (category: string, target: number, existingId?: string) => {
+  const handleSaveBudget = async (category: string, target: number, existingId?: string) => {
     if (existingId) {
       setBudgets((prev) =>
         prev.map((b) => (b.id === existingId ? { ...b, category, target } : b))
       );
-      return;
+    } else {
+      setBudgets((prev) => {
+        const match = prev.find((b) => b.category.toLowerCase() === category.toLowerCase());
+        if (match) {
+          return prev.map((b) => (b.id === match.id ? { ...b, target } : b));
+        }
+        return [...prev, { id: `budget-${Date.now()}`, category, target }];
+      });
     }
 
-    setBudgets((prev) => {
-      const match = prev.find((b) => b.category.toLowerCase() === category.toLowerCase());
-      if (match) {
-        return prev.map((b) => (b.id === match.id ? { ...b, target } : b));
+    if (session && !isGuestMode) {
+      const saved = await upsertBudgetApi(category, target);
+      if (saved) {
+        setBudgets((prev) =>
+          prev.map((b) =>
+            b.category.toLowerCase() === saved.category.toLowerCase() ? saved : b
+          )
+        );
       }
-      return [...prev, { id: `budget-${Date.now()}`, category, target }];
-    });
+    }
   };
 
-  const handleDeleteBudget = (id: string) => {
+  const handleDeleteBudget = async (id: string) => {
     setBudgets((prev) => prev.filter((b) => b.id !== id));
+    if (session && !isGuestMode) {
+      await deleteBudgetApi(id);
+    }
   };
 
   const handleResetDemoData = async () => {
+    if (isGuestMode && !session) {
+      saveGuestTransactions([]);
+      saveGuestBudgets([]);
+      saveGuestCategories(DEFAULT_CATEGORIES);
+      setTransactions([]);
+      setBudgets([]);
+      setCategories(DEFAULT_CATEGORIES);
+      setSummary(computeGuestSummary([]));
+      setCashFlow(computeGuestCashFlow([]));
+      return;
+    }
+
     setCategories(DEFAULT_CATEGORIES);
     setBudgets(DEFAULT_BUDGETS);
     hasAutoAlignedMonth.current = false;
@@ -320,8 +549,9 @@ export function App() {
     [monthTransactions]
   );
 
-  // If not authenticated, render login/signup screen immediately without delay
-  if (!session) {
+  // If not authenticated and either not in Guest Mode OR user clicked Log in / Sign up from Guest banner
+  if (!session && (!isGuestMode || showAuthFromGuest)) {
+    const guestPayload = getGuestSyncPayload();
     return (
       <div
         className={`min-h-screen flex items-center justify-center px-3 py-6 transition-colors duration-200 ${
@@ -330,18 +560,26 @@ export function App() {
             : 'bg-[#F4F7FA] text-slate-900 selection:bg-blue-200 selection:text-slate-900'
         }`}
       >
-        <AuthScreen isDarkMode={isDarkMode} onAuthSuccess={setSession} />
+        <AuthScreen
+          isDarkMode={isDarkMode}
+          onAuthSuccess={handleAuthSuccess}
+          onContinueAsGuest={handleContinueAsGuest}
+          hasGuestData={guestPayload.hasData}
+        />
       </div>
     );
   }
 
-  // Only show the full-screen loader on initial cold load before any dashboard data has arrived
-  if (isLoadingData && !hasLoadedOnce) {
+  // Only show the full-screen loader on initial cold load for authenticated users
+  if (session && isLoadingData && !hasLoadedOnce) {
     return renderLoadingCard(
       'Loading your dashboard...',
       'Preparing your financial overview...'
     );
   }
+
+  const activeUser = session ? session.user : GUEST_USER;
+  const activeGuestMode = !session && isGuestMode;
 
   return (
     <>
@@ -355,9 +593,30 @@ export function App() {
         onResetCurrentMonth={() => setSelectedMonth(getCurrentMonthSelection())}
         isDarkMode={isDarkMode}
         onToggleTheme={() => setIsDarkMode((prev) => !prev)}
-        userName={session.user.username}
+        userName={activeUser.username}
+        isGuestMode={activeGuestMode}
+        onRequestAuth={() => setShowAuthFromGuest(true)}
         onLogout={handleLogout}
       >
+        {syncNotice && (
+          <div
+            className={`mb-3 sm:mb-4 flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-xs ${
+              isDarkMode
+                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+            }`}
+          >
+            <span>{syncNotice}</span>
+            <button
+              type="button"
+              onClick={() => setSyncNotice('')}
+              className="font-semibold hover:opacity-80 shrink-0"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
         {dataError && (
           <div
             className={`mb-3 sm:mb-4 flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-xs ${
@@ -368,13 +627,23 @@ export function App() {
           >
             <span>{dataError}</span>
             <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={loadData}
-                className="font-semibold underline hover:opacity-80"
-              >
-                Retry
-              </button>
+              {session && getGuestSyncPayload().hasData ? (
+                <button
+                  type="button"
+                  onClick={handleRetryGuestSync}
+                  className="font-semibold underline hover:opacity-80"
+                >
+                  Retry Sync
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={loadData}
+                  className="font-semibold underline hover:opacity-80"
+                >
+                  Retry
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setDataError('')}
@@ -425,7 +694,8 @@ export function App() {
 
         {activeRoute === 'settings' && (
           <SettingsPage
-            user={session.user}
+            user={activeUser}
+            isGuestMode={activeGuestMode}
             categories={categories}
             isDarkMode={isDarkMode}
             onAddCategory={handleAddCategory}
@@ -433,6 +703,7 @@ export function App() {
             onDeleteCategory={handleDeleteCategory}
             onToggleTheme={() => setIsDarkMode((prev) => !prev)}
             onResetDemoData={handleResetDemoData}
+            onRequestAuth={() => setShowAuthFromGuest(true)}
             onLogout={handleLogout}
           />
         )}

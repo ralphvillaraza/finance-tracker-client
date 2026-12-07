@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { AlertTriangle } from 'lucide-react';
 import { AppRoute, MonthSelection } from '../../types';
 import { Topbar } from './Topbar';
 import { Sidebar } from './Sidebar';
@@ -16,6 +17,8 @@ interface AppShellProps {
   isDarkMode: boolean;
   onToggleTheme: () => void;
   userName: string;
+  isGuestMode?: boolean;
+  onRequestAuth?: () => void;
   onLogout: () => void;
   children: React.ReactNode;
 }
@@ -31,6 +34,8 @@ export const AppShell: React.FC<AppShellProps> = ({
   isDarkMode,
   onToggleTheme,
   userName,
+  isGuestMode = false,
+  onRequestAuth,
   onLogout,
   children,
 }) => {
@@ -55,6 +60,8 @@ export const AppShell: React.FC<AppShellProps> = ({
         isDarkMode={isDarkMode}
         onToggleTheme={onToggleTheme}
         userName={userName}
+        isGuestMode={isGuestMode}
+        onRequestAuth={onRequestAuth}
         onLogout={onLogout}
       />
 
@@ -74,6 +81,40 @@ export const AppShell: React.FC<AppShellProps> = ({
         }`}
       >
         <div className="flex-1 w-full max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 py-3 sm:py-6">
+          {/* Guest Mode Warning Banner (Desktop & Mobile) */}
+          {isGuestMode && (
+            <div
+              role="status"
+              className={`mb-3 sm:mb-4 flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between rounded-xl border px-3 sm:px-4 py-2 text-xs transition-colors ${
+                isDarkMode
+                  ? 'border-amber-500/25 bg-amber-500/10 text-amber-200'
+                  : 'border-amber-200 bg-amber-50 text-amber-900'
+              }`}
+            >
+              <div className="flex items-start sm:items-center gap-2 min-w-0">
+                <AlertTriangle
+                  className={`h-4 w-4 shrink-0 mt-0.5 sm:mt-0 ${
+                    isDarkMode ? 'text-amber-300' : 'text-amber-600'
+                  }`}
+                />
+                <span className="leading-snug">
+                  <strong>Guest Mode:</strong> Your data is only saved in this browser and may be lost if cleared. Log in or Sign up to save your data permanently.
+                </span>
+              </div>
+              {onRequestAuth && (
+                <button
+                  type="button"
+                  onClick={onRequestAuth}
+                  className={`self-start sm:self-auto shrink-0 font-semibold underline underline-offset-2 transition-opacity hover:opacity-80 ${
+                    isDarkMode ? 'text-amber-300' : 'text-[#2563EB]'
+                  }`}
+                >
+                  Log in / Sign up
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Mobile centered Month Switcher directly below topbar */}
           <div className="mb-3 flex justify-center md:hidden">
             <MonthSwitcherPill

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { LogOut, Menu, Moon, Sun } from 'lucide-react';
+import { LogIn, LogOut, Menu, Moon, Sun } from 'lucide-react';
 import { AppRoute, MonthSelection } from '../../types';
 import { MonthSwitcherPill } from './MonthSwitcherPill';
 
@@ -14,6 +14,8 @@ interface TopbarProps {
   isDarkMode: boolean;
   onToggleTheme: () => void;
   userName: string;
+  isGuestMode?: boolean;
+  onRequestAuth?: () => void;
   onLogout: () => void;
 }
 
@@ -35,11 +37,14 @@ export const Topbar: React.FC<TopbarProps> = ({
   isDarkMode,
   onToggleTheme,
   userName,
+  isGuestMode = false,
+  onRequestAuth,
   onLogout,
 }) => {
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
-  const userInitial = (userName?.trim()?.[0] || 'U').toUpperCase();
+  const displayName = isGuestMode ? 'Guest' : userName;
+  const userInitial = (displayName?.trim()?.[0] || 'U').toUpperCase();
 
   useEffect(() => {
     if (!isProfileMenuOpen) return;
@@ -161,31 +166,49 @@ export const Topbar: React.FC<TopbarProps> = ({
                     isDarkMode ? 'border-white/[0.06] text-stone-400' : 'border-slate-100 text-slate-500'
                   }`}
                 >
-                  Signed in as
+                  {isGuestMode ? 'Browsing as' : 'Signed in as'}
                   <div className={`mt-0.5 truncate font-semibold ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>
-                    {userName}
+                    {displayName}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsProfileMenuOpen(false);
-                    onLogout();
-                  }}
-                  className={`mt-1 flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium transition-colors ${
-                    isDarkMode
-                      ? 'text-rose-300 hover:bg-white/[0.06]'
-                      : 'text-rose-600 hover:bg-rose-50'
-                  }`}
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                  <span>Log out</span>
-                </button>
+                {isGuestMode && onRequestAuth ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsProfileMenuOpen(false);
+                      onRequestAuth();
+                    }}
+                    className={`mt-1 flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
+                      isDarkMode
+                        ? 'text-blue-400 hover:bg-white/[0.06]'
+                        : 'text-[#2563EB] hover:bg-blue-50'
+                    }`}
+                  >
+                    <LogIn className="h-3.5 w-3.5" />
+                    <span>Log in / Sign up</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsProfileMenuOpen(false);
+                      onLogout();
+                    }}
+                    className={`mt-1 flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium transition-colors ${
+                      isDarkMode
+                        ? 'text-rose-300 hover:bg-white/[0.06]'
+                        : 'text-rose-600 hover:bg-rose-50'
+                    }`}
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    <span>Log out</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
 
-          {/* Desktop: User Profile Chip with Username + Log out */}
+          {/* Desktop: User Profile Chip with Username (or Guest) + Action */}
           <div
             className={`hidden md:inline-flex items-center gap-2 rounded-full border pl-1.5 pr-1.5 py-1 transition-colors ${
               isDarkMode
@@ -201,22 +224,39 @@ export const Topbar: React.FC<TopbarProps> = ({
                 isDarkMode ? 'text-stone-200' : 'text-slate-700'
               }`}
             >
-              {userName}
+              {displayName}
             </span>
-            <button
-              type="button"
-              onClick={onLogout}
-              title="Log out"
-              aria-label="Log out"
-              className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium transition-colors ${
-                isDarkMode
-                  ? 'text-stone-300 hover:bg-white/[0.08] hover:text-white'
-                  : 'text-slate-600 hover:bg-white hover:text-slate-900 hover:shadow-sm'
-              }`}
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              <span className="hidden lg:inline">Log out</span>
-            </button>
+            {isGuestMode && onRequestAuth ? (
+              <button
+                type="button"
+                onClick={onRequestAuth}
+                title="Log in or Sign up"
+                aria-label="Log in or Sign up"
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  isDarkMode
+                    ? 'text-blue-400 hover:bg-white/[0.08]'
+                    : 'text-[#2563EB] hover:bg-white hover:shadow-sm'
+                }`}
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                <span className="hidden lg:inline">Log in</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onLogout}
+                title="Log out"
+                aria-label="Log out"
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium transition-colors ${
+                  isDarkMode
+                    ? 'text-stone-300 hover:bg-white/[0.08] hover:text-white'
+                    : 'text-slate-600 hover:bg-white hover:text-slate-900 hover:shadow-sm'
+                }`}
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span className="hidden lg:inline">Log out</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
