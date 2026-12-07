@@ -466,3 +466,22 @@ export async function deleteCategoryApi(id: string): Promise<void> {
     throw new Error(errData.error || 'Failed to delete category');
   }
 }
+
+export async function resetDemoDataApi(): Promise<{
+  transactionsDeleted: number;
+  budgetsDeleted: number;
+  inactiveCategoriesDeleted: number;
+  remainingTransactions: number;
+}> {
+  const res = await fetch(`${API_BASE}/demo/reset`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+  });
+
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(json.error || 'Failed to reset demo data');
+  }
+
+  return json.data;
+}

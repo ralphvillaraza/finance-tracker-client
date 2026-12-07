@@ -17,6 +17,7 @@ import {
   createCategoryApi,
   updateCategoryApi,
   deleteCategoryApi,
+  resetDemoDataApi,
   createTransaction,
   deleteTransaction,
   syncGuestData,
@@ -37,7 +38,6 @@ import {
   TransactionType,
 } from './types';
 import {
-  DEFAULT_BUDGETS,
   DEFAULT_CATEGORIES,
   filterTransactionsByMonth,
   loadStoredBudgets,
@@ -599,37 +599,25 @@ export function App() {
     if (isGuestMode && !session) {
       saveGuestTransactions([]);
       saveGuestBudgets([]);
-      saveGuestCategories(DEFAULT_CATEGORIES);
+      const activeGuestCategories = categories.filter((cat) => cat.is_active !== false);
+      saveGuestCategories(activeGuestCategories);
       setTransactions([]);
       setBudgets([]);
-      setCategories(DEFAULT_CATEGORIES);
+      setCategories(activeGuestCategories);
       setSummary(computeGuestSummary([]));
       setCashFlow(computeGuestCashFlow([]));
       return;
     }
 
-    const activeCategories = categories.filter((cat) => cat.is_active !== false);
-
     if (session && !isGuestMode) {
-      await Promise.all(
-        activeCategories
-          .filter((cat) => /^\d+$/.test(cat.id))
-          .map((cat) => deleteCategoryApi(cat.id))
-      );
-
-      await Promise.all(
-        DEFAULT_ACTIVE_CATEGORIES.map((item) =>
-          createCategoryApi({
-            name: item.name,
-            type: item.type,
-            color: item.color,
-          })
-        )
-      );
+      await resetDemoDataApi();
     }
 
-    setCategories(DEFAULT_ACTIVE_CATEGORIES);
-    setBudgets(DEFAULT_BUDGETS);
+    setTransactions([]);
+    setSummary(computeGuestSummary([]));
+    setCashFlow(computeGuestCashFlow([]));
+    setBudgets([]);
+    setCategories((prev) => prev.filter((cat) => cat.is_active !== false));
     hasAutoAlignedMonth.current = false;
     await loadData();
   };
