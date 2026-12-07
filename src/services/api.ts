@@ -6,6 +6,7 @@ import {
   FilterState,
   AuthSession,
   BudgetItem,
+  CategoryItem,
   LoginPayload,
   SignupPayload,
   VerifySignupPayload,
@@ -291,7 +292,10 @@ export async function createTransaction(payload: CreateTransactionPayload): Prom
       'Content-Type': 'application/json',
       ...getAuthHeaders(),
     },
-    body: JSON.stringify(payload),
+    body: JSON.stringify({
+      ...payload,
+      description: payload.description ?? null,
+    }),
   });
 
   if (!res.ok) {
@@ -383,5 +387,82 @@ export async function deleteBudgetApi(id: string): Promise<void> {
     });
   } catch {
     // Ignore if local-only budget id
+  }
+}
+
+export async function fetchCategories(): Promise<CategoryItem[]> {
+  const res = await fetch(`${API_BASE}/categories`, {
+    headers: getAuthHeaders(),
+  });
+
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData.error || 'Failed to load categories');
+  }
+
+  const json = await res.json();
+  return json.data as CategoryItem[];
+}
+
+export async function createCategoryApi(payload: {
+  name: string;
+  type: 'income' | 'expense';
+  color: string;
+}): Promise<CategoryItem> {
+  const res = await fetch(`${API_BASE}/categories`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...getAuthHeaders(),
+    },
+    body: JSON.stringify(payload),
+  });
+
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData.details?.[0]?.message || errData.error || 'Failed to create category');
+  }
+
+  const json = await res.json();
+  return json.data as CategoryItem;
+}
+
+export async function updateCategoryApi(
+  id: string,
+  payload: { name: string; color: string }
+): Promise<CategoryItem> {
+  if (!/^\d+$/.test(id)) {
+    throw new Error('Only server categories can be updated while authenticated');
+  }
+
+  const res = await fetch(`${API_BASE}/categories/${id}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      ...getAuthHeaders(),
+    },
+    body: JSON.stringify(payload),
+  });
+
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData.details?.[0]?.message || errData.error || 'Failed to update category');
+  }
+
+  const json = await res.json();
+  return json.data as CategoryItem;
+}
+
+export async function deleteCategoryApi(id: string): Promise<void> {
+  if (!/^\d+$/.test(id)) return;
+
+  const res = await fetch(`${API_BASE}/categories/${id}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+  });
+
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData.error || 'Failed to delete category');
   }
 }

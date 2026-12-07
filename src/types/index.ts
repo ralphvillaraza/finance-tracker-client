@@ -12,6 +12,7 @@ export interface CategoryItem {
   name: string;
   type: TransactionType;
   color: string;
+  is_active?: boolean;
 }
 
 export interface BudgetItem {
@@ -52,7 +53,7 @@ export interface CreateTransactionPayload {
   type: TransactionType;
   amount: number;
   category: string;
-  description: string;
+  description?: string | null;
   date: string;
 }
 

@@ -139,6 +139,7 @@ export const TransactionList: React.FC<TransactionListProps> = ({
           filtered.map((t, index) => {
             const isIncome = t.type === 'income';
             const dotColor = getCategoryColor(t.category, categories, index);
+            const title = t.description?.trim() || t.category;
 
             return (
               <div
@@ -160,7 +161,7 @@ export const TransactionList: React.FC<TransactionListProps> = ({
                         isDarkMode ? 'text-[#f5f5f4]' : 'text-slate-900'
                       }`}
                     >
-                      {t.description}
+                      {title}
                     </div>
                     <div
                       className={`text-xs flex items-center gap-1.5 mt-0.5 ${

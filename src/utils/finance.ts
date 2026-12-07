@@ -47,14 +47,26 @@ export function loadStoredCategories(): CategoryItem[] {
     const raw = localStorage.getItem(CATEGORIES_STORAGE_KEY);
     if (!raw) return DEFAULT_CATEGORIES;
     const parsed = JSON.parse(raw) as CategoryItem[];
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_CATEGORIES;
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      return DEFAULT_CATEGORIES;
+    }
+
+    return parsed
+      .filter((item) => item?.is_active !== false)
+      .map((item) => ({
+        ...item,
+        is_active: item.is_active ?? true,
+      }));
   } catch {
     return DEFAULT_CATEGORIES;
   }
 }
 
 export function saveStoredCategories(categories: CategoryItem[]): void {
-  localStorage.setItem(CATEGORIES_STORAGE_KEY, JSON.stringify(categories));
+  localStorage.setItem(
+    CATEGORIES_STORAGE_KEY,
+    JSON.stringify(categories.map((item) => ({ ...item, is_active: item.is_active ?? true })))
+  );
 }
 
 export function loadStoredBudgets(): BudgetItem[] {

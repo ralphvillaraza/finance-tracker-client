@@ -23,7 +23,7 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
   isDarkMode,
 }) => {
   const expenseCategories = useMemo(
-    () => categories.filter((c) => c.type === 'expense').map((c) => c.name),
+    () => categories.filter((c) => c.type === 'expense' && c.is_active !== false).map((c) => c.name),
     [categories]
   );
 
@@ -130,8 +130,7 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              disabled={Boolean(editingBudget)}
-              className={`w-full px-3.5 py-2.5 rounded-xl border text-xs font-medium focus:border-[#2563EB] focus:outline-none disabled:opacity-60 ${
+              className={`w-full px-3.5 py-2.5 rounded-xl border text-xs font-medium focus:border-[#2563EB] focus:outline-none ${
                 isDarkMode
                   ? 'bg-[#232026] border-white/[0.08] text-[#f5f5f4]'
                   : 'bg-white border-slate-200 text-slate-900'

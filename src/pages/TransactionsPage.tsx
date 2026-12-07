@@ -53,11 +53,12 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return transactions.filter((t) => {
+      const title = t.description?.toLowerCase() || t.category.toLowerCase();
       if (selectedType !== 'all' && t.type !== selectedType) return false;
       if (selectedCategory !== 'All' && t.category !== selectedCategory) return false;
       if (
         q &&
-        !t.description.toLowerCase().includes(q) &&
+        !title.includes(q) &&
         !t.category.toLowerCase().includes(q)
       ) {
         return false;
@@ -248,6 +249,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
           paginatedRows.map((tx, idx) => {
             const isIncome = tx.type === 'income';
             const catColor = getCategoryColor(tx.category, categories, idx);
+            const title = tx.description?.trim() || tx.category;
 
             return (
               <div key={tx.id} className="flex items-center justify-between gap-2.5 px-3.5 py-3">
@@ -276,7 +278,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                         isDarkMode ? 'text-[#f5f5f4]' : 'text-slate-900'
                       }`}
                     >
-                      {tx.description}
+                      {title}
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
                       <span
@@ -388,6 +390,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
               paginatedRows.map((tx, idx) => {
                 const isIncome = tx.type === 'income';
                 const catColor = getCategoryColor(tx.category, categories, idx);
+                const title = tx.description?.trim() || tx.category;
 
                 return (
                   <tr
@@ -421,7 +424,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                             isDarkMode ? 'text-[#f5f5f4]' : 'text-slate-900'
                           }`}
                         >
-                          {tx.description}
+                          {title}
                         </span>
                       </div>
                     </td>

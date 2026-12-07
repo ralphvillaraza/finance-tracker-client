@@ -11,8 +11,12 @@ import {
   fetchCashFlow,
   fetchTransactions,
   fetchBudgets,
+  fetchCategories,
   upsertBudgetApi,
   deleteBudgetApi,
+  createCategoryApi,
+  updateCategoryApi,
+  deleteCategoryApi,
   createTransaction,
   deleteTransaction,
   syncGuestData,
@@ -89,6 +93,11 @@ function mergeCategories(base: CategoryItem[], extra: CategoryItem[]): CategoryI
   }
   return merged;
 }
+
+const DEFAULT_ACTIVE_CATEGORIES: CategoryItem[] = DEFAULT_CATEGORIES.map((item) => ({
+  ...item,
+  is_active: true,
+}));
 
 export function App() {
   const [activeRoute, setActiveRoute] = useState<AppRoute>(() => getRouteFromHash());
@@ -237,11 +246,12 @@ export function App() {
     setDataError('');
 
     try {
-      const [sum, flow, txs, remoteBudgets] = await Promise.all([
+      const [sum, flow, txs, remoteBudgets, remoteCategories] = await Promise.all([
         fetchSummary(),
         fetchCashFlow(),
         fetchTransactions(),
         fetchBudgets(),
+        fetchCategories(),
       ]);
 
       setSummary(sum);
@@ -250,6 +260,23 @@ export function App() {
       if (remoteBudgets !== null) {
         setBudgets(remoteBudgets);
       }
+
+      if (remoteCategories.length > 0) {
+        setCategories(remoteCategories);
+      } else {
+        await Promise.all(
+          DEFAULT_ACTIVE_CATEGORIES.map((item) =>
+            createCategoryApi({
+              name: item.name,
+              type: item.type,
+              color: item.color,
+            })
+          )
+        );
+        const seeded = await fetchCategories();
+        setCategories(seeded.length > 0 ? seeded : DEFAULT_ACTIVE_CATEGORIES);
+      }
+
       setHasLoadedOnce(true);
 
       // If current calendar month has no records on first load, jump to latest transaction month
@@ -373,6 +400,8 @@ export function App() {
   };
 
   const handleCreateTransaction = async (payload: CreateTransactionPayload) => {
+    const txDescription = payload.description?.trim() || undefined;
+
     if (isGuestMode && !session) {
       const newTx: Transaction = {
         id: Date.now() + Math.floor(Math.random() * 1000),
@@ -380,7 +409,7 @@ export function App() {
         type: payload.type,
         amount: payload.amount,
         category: payload.category,
-        description: payload.description,
+        description: txDescription || payload.category,
         date: payload.date,
       };
       const next = [newTx, ...transactions].sort((a, b) => {
@@ -400,7 +429,10 @@ export function App() {
     }
 
     if (!session) return;
-    await createTransaction(payload);
+    await createTransaction({
+      ...payload,
+      description: txDescription,
+    });
 
     // Align selected month to the new transaction's month so the user sees it immediately
     if (/^\d{4}-\d{2}-\d{2}$/.test(payload.date)) {
@@ -448,17 +480,45 @@ export function App() {
   };
 
   // Category Manager handlers
-  const handleAddCategory = (name: string, type: TransactionType, color: string) => {
-    const id = `${type}-${Date.now()}`;
-    setCategories((prev) => [...prev, { id, name, type, color }]);
+  const handleAddCategory = async (
+    name: string,
+    type: TransactionType,
+    color: string
+  ): Promise<CategoryItem | null> => {
+    if (session && !isGuestMode) {
+      const saved = await createCategoryApi({ name, type, color });
+      setCategories((prev) => {
+        const next = prev.filter(
+          (item) => !(item.type === saved.type && item.name.toLowerCase() === saved.name.toLowerCase())
+        );
+        return [...next, saved];
+      });
+      return saved;
+    }
+
+    const created = {
+      id: `${type}-${Date.now()}`,
+      name,
+      type,
+      color,
+      is_active: true,
+    };
+    setCategories((prev) => [...prev, created]);
+    return created;
   };
 
-  const handleUpdateCategory = (id: string, name: string, color: string) => {
+  const handleUpdateCategory = async (id: string, name: string, color: string): Promise<void> => {
     const existing = categories.find((cat) => cat.id === id);
-    setCategories((prev) =>
-      prev.map((cat) => (cat.id === id ? { ...cat, name, color } : cat))
-    );
-    if (existing && existing.name !== name) {
+    if (!existing) return;
+
+    if (session && !isGuestMode && /^\d+$/.test(id)) {
+      const saved = await updateCategoryApi(id, { name, color });
+      setCategories((prev) => prev.map((cat) => (cat.id === id ? saved : cat)));
+    } else {
+      setCategories((prev) => prev.map((cat) => (cat.id === id ? { ...cat, name, color } : cat)));
+    }
+
+    if (existing.name.toLowerCase() !== name.toLowerCase()) {
       setBudgets((prev) =>
         prev.map((b) =>
           b.category.toLowerCase() === existing.name.toLowerCase()
@@ -469,12 +529,32 @@ export function App() {
     }
   };
 
-  const handleDeleteCategory = (id: string) => {
+  const handleDeleteCategory = async (id: string): Promise<void> => {
+    const existing = categories.find((cat) => cat.id === id);
+    if (!existing) return;
+
+    if (session && !isGuestMode && /^\d+$/.test(id)) {
+      await deleteCategoryApi(id);
+      setCategories((prev) => prev.filter((cat) => cat.id !== id));
+      return;
+    }
+
+    const hasUsage = transactions.some(
+      (tx) => tx.type === existing.type && tx.category.toLowerCase() === existing.name.toLowerCase()
+    );
+
+    if (hasUsage) {
+      setCategories((prev) => prev.map((cat) => (cat.id === id ? { ...cat, is_active: false } : cat)));
+      return;
+    }
+
     setCategories((prev) => prev.filter((cat) => cat.id !== id));
   };
 
   // Budget handlers
   const handleSaveBudget = async (category: string, target: number, existingId?: string) => {
+    const previous = existingId ? budgets.find((b) => b.id === existingId) : undefined;
+
     if (existingId) {
       setBudgets((prev) =>
         prev.map((b) => (b.id === existingId ? { ...b, category, target } : b))
@@ -490,13 +570,20 @@ export function App() {
     }
 
     if (session && !isGuestMode) {
+      if (existingId && previous && previous.category.toLowerCase() !== category.toLowerCase()) {
+        await deleteBudgetApi(existingId);
+      }
+
       const saved = await upsertBudgetApi(category, target);
       if (saved) {
-        setBudgets((prev) =>
-          prev.map((b) =>
+        setBudgets((prev) => {
+          if (existingId) {
+            return prev.map((b) => (b.id === existingId ? saved : b));
+          }
+          return prev.map((b) =>
             b.category.toLowerCase() === saved.category.toLowerCase() ? saved : b
-          )
-        );
+          );
+        });
       }
     }
   };
@@ -521,7 +608,27 @@ export function App() {
       return;
     }
 
-    setCategories(DEFAULT_CATEGORIES);
+    const activeCategories = categories.filter((cat) => cat.is_active !== false);
+
+    if (session && !isGuestMode) {
+      await Promise.all(
+        activeCategories
+          .filter((cat) => /^\d+$/.test(cat.id))
+          .map((cat) => deleteCategoryApi(cat.id))
+      );
+
+      await Promise.all(
+        DEFAULT_ACTIVE_CATEGORIES.map((item) =>
+          createCategoryApi({
+            name: item.name,
+            type: item.type,
+            color: item.color,
+          })
+        )
+      );
+    }
+
+    setCategories(DEFAULT_ACTIVE_CATEGORIES);
     setBudgets(DEFAULT_BUDGETS);
     hasAutoAlignedMonth.current = false;
     await loadData();
@@ -713,6 +820,7 @@ export function App() {
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         onSubmit={handleCreateTransaction}
+        onCreateCategory={handleAddCategory}
         isDarkMode={isDarkMode}
         categories={categories}
       />

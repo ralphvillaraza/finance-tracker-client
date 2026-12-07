@@ -20,9 +20,9 @@ interface SettingsPageProps {
   isGuestMode?: boolean;
   categories: CategoryItem[];
   isDarkMode: boolean;
-  onAddCategory: (name: string, type: TransactionType, color: string) => void;
-  onUpdateCategory: (id: string, name: string, color: string) => void;
-  onDeleteCategory: (id: string) => void;
+  onAddCategory: (name: string, type: TransactionType, color: string) => Promise<CategoryItem | null> | CategoryItem | null;
+  onUpdateCategory: (id: string, name: string, color: string) => Promise<void> | void;
+  onDeleteCategory: (id: string) => Promise<void> | void;
   onToggleTheme: () => void;
   onResetDemoData: () => Promise<void> | void;
   onRequestAuth?: () => void;
@@ -43,7 +43,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onLogout,
 }) => {
   const [newCatName, setNewCatName] = useState('');
-  const [newCatType, setNewCatType] = useState<TransactionType>('expense');
   const [newCatColor, setNewCatColor] = useState(CATEGORY_COLOR_PALETTE[0]);
   const [catFilter, setCatFilter] = useState<TransactionType>('expense');
 
@@ -53,28 +52,36 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
   const [statusMessage, setStatusMessage] = useState('');
   const [isResetting, setIsResetting] = useState(false);
+  const [deletingCategory, setDeletingCategory] = useState<CategoryItem | null>(null);
+  const [isDeletingCategory, setIsDeletingCategory] = useState(false);
 
   const userInitial = (user.username?.trim()?.[0] || 'U').toUpperCase();
 
-  const visibleCategories = categories.filter((c) => c.type === catFilter);
+  const visibleCategories = categories.filter(
+    (c) => c.type === catFilter && c.is_active !== false && c.name.trim().toLowerCase() !== 'other'
+  );
 
-  const handleAdd = (e: React.FormEvent) => {
+  const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = newCatName.trim();
     if (!trimmed) return;
 
     const exists = categories.some(
-      (c) => c.type === newCatType && c.name.toLowerCase() === trimmed.toLowerCase()
+      (c) => c.type === catFilter && c.name.toLowerCase() === trimmed.toLowerCase()
+      && c.is_active !== false
     );
     if (exists) {
-      setStatusMessage(`Category "${trimmed}" already exists under ${newCatType}.`);
+      setStatusMessage(`Category "${trimmed}" already exists under ${catFilter}.`);
       return;
     }
 
-    onAddCategory(trimmed, newCatType, newCatColor);
-    setNewCatName('');
-    setCatFilter(newCatType);
-    setStatusMessage(`Added category "${trimmed}".`);
+    try {
+      await onAddCategory(trimmed, catFilter, newCatColor);
+      setNewCatName('');
+      setStatusMessage(`Added category "${trimmed}".`);
+    } catch (error) {
+      setStatusMessage(error instanceof Error ? error.message : 'Failed to add category.');
+    }
   };
 
   const startEdit = (cat: CategoryItem) => {
@@ -83,7 +90,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     setEditingColor(cat.color);
   };
 
-  const saveEdit = (id: string) => {
+  const saveEdit = async (id: string) => {
     const trimmed = editingName.trim();
     if (!trimmed) return;
     const current = categories.find((c) => c.id === id);
@@ -99,9 +106,27 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       setStatusMessage(`Category "${trimmed}" already exists under ${current.type}.`);
       return;
     }
-    onUpdateCategory(id, trimmed, editingColor);
-    setEditingId(null);
-    setStatusMessage(`Updated category "${trimmed}".`);
+    try {
+      await onUpdateCategory(id, trimmed, editingColor);
+      setEditingId(null);
+      setStatusMessage(`Updated category "${trimmed}".`);
+    } catch (error) {
+      setStatusMessage(error instanceof Error ? error.message : 'Failed to update category.');
+    }
+  };
+
+  const confirmDeleteCategory = async () => {
+    if (!deletingCategory) return;
+    setIsDeletingCategory(true);
+    try {
+      await onDeleteCategory(deletingCategory.id);
+      setStatusMessage(`Deleted category "${deletingCategory.name}".`);
+      setDeletingCategory(null);
+    } catch (error) {
+      setStatusMessage(error instanceof Error ? error.message : 'Failed to delete category.');
+    } finally {
+      setIsDeletingCategory(false);
+    }
   };
 
   const handleResetDemo = async () => {
@@ -285,7 +310,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             isDarkMode ? 'border-white/[0.06] bg-white/[0.02]' : 'border-slate-200 bg-[#F4F7FA]'
           }`}
         >
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-end">
             <div className="sm:col-span-5">
               <label className={`block text-[11px] font-medium mb-1 ${isDarkMode ? 'text-stone-400' : 'text-slate-500'}`}>
                 Category Name
@@ -304,52 +329,34 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               />
             </div>
 
-            <div className="sm:col-span-3">
-              <label className={`block text-[11px] font-medium mb-1 ${isDarkMode ? 'text-stone-400' : 'text-slate-500'}`}>
-                Type
-              </label>
-              <select
-                value={newCatType}
-                onChange={(e) => setNewCatType(e.target.value as TransactionType)}
-                className={`w-full rounded-xl border px-3 py-2 text-xs focus:border-[#2563EB] focus:outline-none ${
-                  isDarkMode
-                    ? 'bg-[#1a181c] border-white/[0.08] text-[#f5f5f4]'
-                    : 'bg-white border-slate-200 text-slate-900'
-                }`}
-              >
-                <option value="expense">Expense</option>
-                <option value="income">Income</option>
-              </select>
-            </div>
-
-            <div className="sm:col-span-4 flex flex-col justify-between">
+            <div className="sm:col-span-5 flex flex-col justify-between">
               <span className={`block text-[11px] font-medium mb-1 ${isDarkMode ? 'text-stone-400' : 'text-slate-500'}`}>
                 Color Tag
               </span>
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {CATEGORY_COLOR_PALETTE.slice(0, 7).map((color) => (
-                    <button
-                      key={color}
-                      type="button"
-                      onClick={() => setNewCatColor(color)}
-                      aria-label={`Select color ${color}`}
-                      className={`h-5 w-5 rounded-full transition-transform ${
-                        newCatColor === color ? 'scale-110 ring-2 ring-[#2563EB] ring-offset-1' : ''
-                      }`}
-                      style={{ backgroundColor: color }}
-                    />
-                  ))}
-                </div>
-
-                <button
-                  type="submit"
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#2563EB] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
-                >
-                  <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-                  <span>Add</span>
-                </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {CATEGORY_COLOR_PALETTE.slice(0, 7).map((color) => (
+                  <button
+                    key={color}
+                    type="button"
+                    onClick={() => setNewCatColor(color)}
+                    aria-label={`Select color ${color}`}
+                    className={`h-5 w-5 rounded-full transition-transform ${
+                      newCatColor === color ? 'scale-110 ring-2 ring-[#2563EB] ring-offset-1' : ''
+                    }`}
+                    style={{ backgroundColor: color }}
+                  />
+                ))}
               </div>
+            </div>
+
+            <div className="sm:col-span-2">
+              <button
+                type="submit"
+                className="inline-flex w-full shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#2563EB] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
+              >
+                <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                <span>Add</span>
+              </button>
             </div>
           </div>
         </form>
@@ -437,7 +444,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => onDeleteCategory(cat.id)}
+                        onClick={() => setDeletingCategory(cat)}
                         title="Delete category"
                         aria-label={`Delete ${cat.name}`}
                         disabled={visibleCategories.length <= 1}
@@ -457,6 +464,48 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           })}
         </div>
       </section>
+
+      {deletingCategory && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <div
+            className={`w-full max-w-sm rounded-2xl border p-5 shadow-modal ${
+              isDarkMode
+                ? 'border-white/[0.08] bg-[#1a181c] text-[#f5f5f4]'
+                : 'border-slate-200 bg-white text-slate-900'
+            }`}
+          >
+            <h3 className="text-base font-semibold">
+              Delete "{deletingCategory.name}"?
+            </h3>
+            <p className={`mt-2 text-xs ${isDarkMode ? 'text-stone-400' : 'text-slate-500'}`}>
+              It will be removed from your category list. Any past transactions using it will stay saved.
+            </p>
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeletingCategory(null)}
+                disabled={isDeletingCategory}
+                className={`rounded-xl px-3.5 py-2 text-xs font-medium ${
+                  isDarkMode
+                    ? 'text-stone-300 hover:bg-white/[0.08]'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmDeleteCategory()}
+                disabled={isDeletingCategory}
+                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+              >
+                {isDeletingCategory ? 'Deleting...' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 3. App Preferences */}
       <section className={`rounded-2xl border p-3.5 sm:p-6 shadow-soft ${cardSurface}`}>

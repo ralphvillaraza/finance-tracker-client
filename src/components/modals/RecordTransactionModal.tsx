@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { X, Loader2 } from 'lucide-react';
+import { X, Loader2, Plus, Check } from 'lucide-react';
 import {
   CategoryItem,
   CreateTransactionPayload,
@@ -12,6 +12,7 @@ interface RecordTransactionModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSubmit: (payload: CreateTransactionPayload) => Promise<void>;
+  onCreateCategory?: (name: string, type: TransactionType, color: string) => Promise<CategoryItem | null>;
   isDarkMode: boolean;
   categories?: CategoryItem[];
 }
@@ -28,6 +29,7 @@ export const RecordTransactionModal: React.FC<RecordTransactionModalProps> = ({
   isOpen,
   onClose,
   onSubmit,
+  onCreateCategory,
   isDarkMode,
   categories = DEFAULT_CATEGORIES,
 }) => {
@@ -35,8 +37,11 @@ export const RecordTransactionModal: React.FC<RecordTransactionModalProps> = ({
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState('');
   const [description, setDescription] = useState('');
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [isAddingCategory, setIsAddingCategory] = useState(false);
   const [date, setDate] = useState(() => getLocalTodayDate());
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isCreatingCategory, setIsCreatingCategory] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
@@ -46,16 +51,33 @@ export const RecordTransactionModal: React.FC<RecordTransactionModalProps> = ({
   }, [isOpen]);
 
   const currentCategories = useMemo(() => {
-    const filtered = categories.filter((c) => c.type === type).map((c) => c.name);
+    const filtered = categories
+      .filter((c) => c.type === type && c.is_active !== false)
+      .map((c) => c.name);
     if (filtered.length > 0) return filtered;
     return DEFAULT_CATEGORIES.filter((c) => c.type === type).map((c) => c.name);
   }, [categories, type]);
+
+  const visibleCategories = useMemo(
+    () => currentCategories.filter((item) => item.trim().toLowerCase() !== 'other'),
+    [currentCategories]
+  );
+
+  const defaultCategoryColor = useMemo(() => {
+    const defaultForType = DEFAULT_CATEGORIES.find((item) => item.type === type);
+    return defaultForType?.color || '#64748B';
+  }, [type]);
 
   useEffect(() => {
     if (!currentCategories.includes(category)) {
       setCategory(currentCategories[0] || 'Other');
     }
   }, [type, currentCategories, category]);
+
+  useEffect(() => {
+    setIsAddingCategory(false);
+    setNewCategoryName('');
+  }, [type]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -67,6 +89,31 @@ export const RecordTransactionModal: React.FC<RecordTransactionModalProps> = ({
 
   if (!isOpen) return null;
 
+  const submitNewCategory = async () => {
+    const trimmed = newCategoryName.trim();
+    if (!trimmed) return;
+
+    const exists = currentCategories.some((item) => item.toLowerCase() === trimmed.toLowerCase());
+    if (exists) {
+      setCategory(currentCategories.find((item) => item.toLowerCase() === trimmed.toLowerCase()) || trimmed);
+      setNewCategoryName('');
+      setIsAddingCategory(false);
+      return;
+    }
+
+    try {
+      setIsCreatingCategory(true);
+      const created = await onCreateCategory?.(trimmed, type, defaultCategoryColor);
+      setCategory(created?.name || trimmed);
+      setNewCategoryName('');
+      setIsAddingCategory(false);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to add category');
+    } finally {
+      setIsCreatingCategory(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
@@ -77,23 +124,21 @@ export const RecordTransactionModal: React.FC<RecordTransactionModalProps> = ({
       return;
     }
 
-    if (!description.trim()) {
-      setErrorMsg('Please enter a short description.');
-      return;
-    }
-
     try {
       setIsSubmitting(true);
+      const selectedCategory = category || currentCategories[0] || 'Other';
       await onSubmit({
         type,
         amount: parseFloat(parsedAmount.toFixed(2)),
-        category: category || currentCategories[0] || 'Other',
-        description: description.trim(),
+        category: selectedCategory,
+        description: description.trim() || undefined,
         date,
       });
 
       setAmount('');
       setDescription('');
+      setNewCategoryName('');
+      setIsAddingCategory(false);
       onClose();
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to save transaction');
@@ -207,7 +252,7 @@ export const RecordTransactionModal: React.FC<RecordTransactionModalProps> = ({
               Category
             </label>
             <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto pr-1">
-              {currentCategories.map((cat) => (
+              {visibleCategories.map((cat) => (
                 <button
                   key={cat}
                   type="button"
@@ -229,17 +274,61 @@ export const RecordTransactionModal: React.FC<RecordTransactionModalProps> = ({
                   {cat}
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={() => setIsAddingCategory((prev) => !prev)}
+                className={`inline-flex items-center justify-center rounded-lg border px-2.5 py-1 transition-all ${
+                  isDarkMode
+                    ? 'bg-white/[0.03] text-stone-300 border-white/[0.08] hover:bg-white/[0.06]'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+                title="Add category"
+                aria-label="Add category"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
             </div>
+
+            {isAddingCategory && (
+              <div className="mt-2 flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={newCategoryName}
+                  onChange={(e) => setNewCategoryName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void submitNewCategory();
+                    }
+                  }}
+                  placeholder={type === 'income' ? 'New income category' : 'New expense category'}
+                  className={`w-full px-3 py-1.5 rounded-lg border text-xs focus:border-blue-500 focus:outline-none ${
+                    isDarkMode
+                      ? 'bg-white/[0.04] border-white/[0.08] text-[#f5f5f4] placeholder-stone-600'
+                      : 'bg-white border-slate-200 text-slate-900 placeholder-slate-400'
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={() => void submitNewCategory()}
+                  disabled={isCreatingCategory || !newCategoryName.trim()}
+                  className="inline-flex items-center justify-center rounded-lg bg-emerald-600 p-1.5 text-white hover:bg-emerald-700 disabled:opacity-50"
+                  title="Add category"
+                  aria-label="Add category"
+                >
+                  {isCreatingCategory ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+                </button>
+              </div>
+            )}
           </div>
 
-          {/* Description */}
+          {/* Description (optional) */}
           <div>
             <label className={`block text-xs font-medium mb-1 ${isDarkMode ? 'text-stone-400' : 'text-slate-500'}`}>
-              Description
+              Description (optional)
             </label>
             <input
               type="text"
-              required
               placeholder={type === 'income' ? 'e.g. Monthly salary' : 'e.g. Grocery run'}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
