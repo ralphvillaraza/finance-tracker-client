@@ -63,6 +63,12 @@ export function AuthScreen({
   const handleLogin = async (event: FormEvent) => {
     event.preventDefault();
     resetFeedback();
+
+    if (!form.password.trim()) {
+      setError('Please enter your password!');
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
@@ -81,6 +87,12 @@ export function AuthScreen({
   const handleSignup = async (event: FormEvent) => {
     event.preventDefault();
     resetFeedback();
+
+    if (form.password !== form.confirmPassword) {
+      setError('Password do not match!');
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
